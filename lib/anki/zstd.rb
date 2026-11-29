@@ -20,6 +20,31 @@ module Anki
       "libzstd.dylib"
     ].freeze
 
+    # CLI fallback binaries. The bare name resolves through PATH; the absolute
+    # paths matter when the process inherits a minimal PATH (GUI launcher,
+    # systemd unit), and Debian's `apt install zstd` lands in /usr/bin, reachable
+    # as /bin/zstd on usrmerge systems.
+    DECOMPRESS_BINARIES = [
+      "zstd",
+      "/bin/zstd",
+      "/usr/bin/zstd",
+      "/usr/local/bin/zstd",
+      "/opt/homebrew/bin/zstd",
+      "zstdcat",
+      "/bin/zstdcat",
+      "/usr/bin/zstdcat",
+      "/usr/local/bin/zstdcat",
+      "/opt/homebrew/bin/zstdcat"
+    ].freeze
+
+    COMPRESS_BINARIES = [
+      "zstd",
+      "/bin/zstd",
+      "/usr/bin/zstd",
+      "/usr/local/bin/zstd",
+      "/opt/homebrew/bin/zstd"
+    ].freeze
+
     # ZSTD_CONTENTSIZE_UNKNOWN / _ERROR read through a signed long long.
     CONTENT_SIZE_UNKNOWN = -1
     CONTENT_SIZE_ERROR   = -2
@@ -34,7 +59,8 @@ module Anki
       def decompress(data)
         via_libzstd(data) || via_cli(data) || raise(Apkg::Error, <<~MSG.squish)
           This file uses zstd compression (Anki 23.10+ export format). Install
-          zstd to import it (e.g. `brew install zstd`), or re-export from Anki.
+          zstd to import it (e.g. `apt install zstd` or `brew install zstd`),
+          or re-export from Anki.
         MSG
       end
 
@@ -42,7 +68,7 @@ module Anki
       # modern-format fixtures in tests, and by .apkg export later.
       def compress(data, level: 3)
         via_libzstd_compress(data, level) || via_cli_compress(data, level) ||
-          raise(Apkg::Error, "zstd compression unavailable (install zstd, e.g. `brew install zstd`)")
+          raise(Apkg::Error, "zstd compression unavailable (install zstd, e.g. `apt install zstd` or `brew install zstd`)")
       end
 
       private
@@ -123,12 +149,20 @@ module Anki
           nil
         end
       end
+
+      # Each candidate is tried independently: a missing binary must not stop
+      # the remaining candidates from being probed.
       def via_cli(data)
-        [ "zstd", "zstdcat" ].each do |cmd|
-          out, status = Open3.capture2(cmd, "-dc", binmode: true, stdin_data: data)
-          return out if status.success? && !out.empty?
+        DECOMPRESS_BINARIES.each do |cmd|
+          out = run_cli(cmd, "-dc", data)
+          return out if out && !out.empty?
         end
         nil
+      end
+
+      def run_cli(cmd, *args, data)
+        out, status = Open3.capture2(cmd, *args, binmode: true, stdin_data: data)
+        status.success? ? out : nil
       rescue Errno::ENOENT, StandardError
         nil
       end
@@ -149,9 +183,10 @@ module Anki
       end
 
       def via_cli_compress(data, level)
-        out, status = Open3.capture2("zstd", "-#{level}", "-c", binmode: true, stdin_data: data)
-        status.success? ? out : nil
-      rescue Errno::ENOENT, StandardError
+        COMPRESS_BINARIES.each do |cmd|
+          out = run_cli(cmd, "-#{level}", "-c", data)
+          return out if out
+        end
         nil
       end
     end
