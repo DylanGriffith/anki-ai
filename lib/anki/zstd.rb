@@ -58,9 +58,8 @@ module Anki
 
       def decompress(data)
         via_libzstd(data) || via_cli(data) || raise(Apkg::Error, <<~MSG.squish)
-          This file uses zstd compression (Anki 23.10+ export format). Install
-          zstd to import it (e.g. `apt install zstd` or `brew install zstd`),
-          or re-export from Anki.
+          Could not decode zstd data in this Anki export. Try re-exporting
+          the deck from Anki. The server needs zstd or libzstd for modern exports.
         MSG
       end
 
@@ -91,22 +90,18 @@ module Anki
         fns = libzstd_functions or return nil
         src = Fiddle::Pointer[data]
         size = fns[:get_size].call(src, data.bytesize)
-        if size == CONTENT_SIZE_ERROR
-          nil
-        elsif size == CONTENT_SIZE_UNKNOWN || size <= 0
-          cap = frame_bound(fns, src, data.bytesize) or return nil
-          decompress_with(fns, src, data.bytesize, cap)
-        else
-          decompress_with(fns, src, data.bytesize, size)
-        end
+        return nil if size == CONTENT_SIZE_ERROR
+
+        cap = size == CONTENT_SIZE_UNKNOWN ? frame_bound(fns, src, data.bytesize) : size
+        decompress_with(fns, src, data.bytesize, cap)
       rescue Fiddle::DLError, StandardError
         nil
       end
 
       def decompress_with(fns, src, src_size, cap)
-        return nil if cap <= 0 || cap > MAX_OUTPUT
+        return nil unless cap&.between?(0, MAX_OUTPUT)
 
-        dst = Fiddle::Pointer.malloc(cap)
+        dst = Fiddle::Pointer.malloc([ cap, 1 ].max, Fiddle::RUBY_FREE)
         written = fns[:decompress].call(dst, cap, src, src_size)
         return nil if fns[:is_error].call(written) != 0
 
@@ -155,7 +150,7 @@ module Anki
       def via_cli(data)
         DECOMPRESS_BINARIES.each do |cmd|
           out = run_cli(cmd, "-dc", data)
-          return out if out && !out.empty?
+          return out if out
         end
         nil
       end

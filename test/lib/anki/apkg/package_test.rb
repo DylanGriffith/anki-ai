@@ -113,6 +113,7 @@ class Anki::Apkg::PackageTest < ActiveSupport::TestCase
                 fields: [ "être", "to be", "[sound:a.mp3]" ], tags: "core")
       .add_card(id: 2001, nid: 1001, did: 1777020936287, due: 5)
       .add_media("a.mp3", "fake-mp3-bytes")
+      .add_media("empty.mp3", "")
 
     with_apkg(builder, "modern") do |path|
       Anki::Apkg::Package.new(path).extract! do |pkg|
@@ -145,8 +146,9 @@ class Anki::Apkg::PackageTest < ActiveSupport::TestCase
         assert_equal [ "être", "to be", "[sound:a.mp3]" ], note[:fields]
 
         # Protobuf manifest keyed by member ordinal, members decompressed.
-        assert_equal({ "0" => "a.mp3" }, pkg.media_manifest)
+        assert_equal({ "0" => "a.mp3", "1" => "empty.mp3" }, pkg.media_manifest)
         assert_equal "fake-mp3-bytes", pkg.media_member(0).read
+        assert_empty pkg.media_member(1).read
       end
     end
   end
