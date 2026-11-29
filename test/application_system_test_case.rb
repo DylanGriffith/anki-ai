@@ -1,5 +1,25 @@
 require "test_helper"
 
+# Chrome 158+ validates CDP origins as URLs and rejects the '*' wildcard that
+# Capybara 3.40 passes to Storage.clearDataForOrigin when resetting sessions —
+# swallowing it would leak cookies/localStorage BETWEEN tests (the session
+# bleed-through then fails login/visibility tests). Instead, capture the app's
+# origin before the reset navigates away and retry the clear per-origin.
+module Capybara::Selenium::Driver::ChromeDriver
+  alias_method :execute_cdp_without_wildcard_origin, :execute_cdp
+  alias_method :reset_without_chrome158_fix, :reset!
+
+  def reset!
+    origin = current_url.to_s[/\Ahttps?:\/\/[^\/]+/]
+    reset_without_chrome158_fix
+  rescue Selenium::WebDriver::Error::InvalidArgumentError => e
+    raise unless origin && e.message.include?("* is not a valid URL")
+    execute_cdp_without_wildcard_origin("Storage.clearDataForOrigin",
+                                       origin: origin,
+                                       storageTypes: "cookies,local_storage")
+  end
+end
+
 # Headless Chrome sometimes throttles renderers it considers backgrounded
 # or occluded, which makes synthesized input (and even script execution)
 # lossy for whole browser sessions. These flags disable that class of
@@ -64,7 +84,8 @@ class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
     nil
   end
 
-  # Saves a screenshot as feature evidence in screenshots/.
+  # Saves a screenshot as feature evidence in screenshots/ (gitignored —
+  # browsable in development, attachable to a PR when needed).
   def evidence(name)
     path = Rails.root.join("screenshots", "#{name}.png")
     FileUtils.mkdir_p(File.dirname(path))

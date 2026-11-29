@@ -34,3 +34,7 @@
 /config/*.key
 
 .DS_Store
+
+# System-test evidence screenshots: generated locally for browsing and
+# attaching to PRs, not tracked (renders differ on every run).
+/screenshots/
