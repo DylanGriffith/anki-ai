@@ -17,7 +17,7 @@ module MiniPng
     end
     raw = rows.map { |r| 0.chr.b + r }.join
     chunks = ihdr(width, height) + idat(raw) + iend
-    ["\x89PNG\r\n\x1a\n".b, chunks].join
+    [ "\x89PNG\r\n\x1a\n".b, chunks ].join
   end
 
   def b64(**kwargs)

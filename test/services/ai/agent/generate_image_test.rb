@@ -55,11 +55,11 @@ class Ai::Agent::GenerateImageTest < ActiveSupport::TestCase
 
   test "a base url with a path segment keeps its path (e.g. .../v1)" do
     Ai::Setting.current.update!(image_base_url: "#{@server.url}/v1")
-    @server.chat_response(tool_calls: [ { name: "create_deck", arguments: { name: "Neurons" } } ] )
+    @server.chat_response(tool_calls: [ { name: "create_deck", arguments: { name: "Neurons" } } ])
     @server.chat_response(tool_calls: [
       { name: "generate_image", arguments: { filename: "neuron.png", prompt: "a neuron" } }
     ])
-    @server.chat_response(tool_calls: [ { name: "finish", arguments: { summary: "done" } } ] )
+    @server.chat_response(tool_calls: [ { name: "finish", arguments: { summary: "done" } } ])
 
     generation = build_generation
     assert_equal :done, Ai::Agent::DeckBuilder.new(generation).call
