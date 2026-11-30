@@ -167,11 +167,17 @@ for online and offline).**
   row keyed on unique `op_id` first, then apply via the same `Reviewing::Apply`
   service the rating buttons use (`reviewed_at` comes from the client so offline
   reviews land at the time they actually happened; future timestamps are clamped).
+  Review ops within a batch are applied in chronological order (FSRS transitions
+  are only correct in review order, and a batch can mix sources — two tabs, a
+  retried outbox plus fresh reviews), and `Reviewing::Apply` refuses any review
+  older than the card's latest applied review: reported as `stale`, recorded in
+  the ledger so replays are no-ops, with no scheduling effects — an old outbox
+  flushed after newer reviews can never regress a card.
   Already-seen `op_id` → reported as `duplicate` and skipped; `review_logs.sync_op_id`
   has a unique partial index as a second guard. Per-op statuses let the client drop
-  anything the server definitively handled (`applied`/`duplicate`/`invalid`) and keep
-  the rest for retry. Ops referencing cards the user cannot see are rejected, so a
-  stale cached page from another user can never write foreign progress.
+  anything the server definitively handled (`applied`/`duplicate`/`invalid`/`stale`)
+  and keep the rest for retry. Ops referencing cards the user cannot see are
+  rejected, so a stale cached page from another user can never write foreign progress.
 - The hand-written service worker (`public/service-worker.js`, no Workbox): HTML
   navigations network-first with cache fallback, cached **per user** (keyed by an
   `X-Anki-User-Id` response header — shared browsers never serve one user's cached

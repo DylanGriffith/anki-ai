@@ -133,6 +133,45 @@ class Syncing::ApplyOpsTest < ActiveSupport::TestCase
     assert_equal %w[again good], times
   end
 
+  test "applies an out-of-order batch chronologically" do
+    results = Syncing::ApplyOps.call(user: @user, ops: [
+      review_op(op_id: "op-late", card: @card, rating: 3, reviewed_at: "2026-11-21T12:00:00.000Z"),
+      review_op(op_id: "op-early", card: @card, rating: 1, reviewed_at: "2026-11-21T10:00:00.000Z")
+    ])
+
+    # Results stay in submission order; both reviews applied, in review order
+    assert_equal %w[applied applied], results.map(&:status)
+    assert_equal %w[again good], ReviewLog.where(card: @card).order(:reviewed_at).pluck(:rating)
+    state = @card.state_for(@user)
+    assert_equal 2, state.reps
+    # The card is scheduled from its latest (12:00) review, not regressed
+    # by the earlier one applying last.
+    assert_equal Time.utc(2026, 11, 21, 12), state.last_reviewed_at
+  end
+
+  test "an op older than an already-applied review is stale, not applied" do
+    Syncing::ApplyOps.call(user: @user, ops: [
+      review_op(op_id: "op-new", reviewed_at: "2026-11-21T12:00:00.000Z")
+    ])
+
+    results = Syncing::ApplyOps.call(user: @user, ops: [
+      review_op(op_id: "op-old", rating: 1, reviewed_at: "2026-11-21T10:00:00.000Z")
+    ])
+
+    assert_equal [ "stale" ], results.map(&:status)
+    # Acknowledged in the ledger (replays are no-ops) but no review effects
+    assert SyncOp.exists?(op_id: "op-old", user: @user)
+    assert_nil ReviewLog.find_by(sync_op_id: "op-old")
+    state = @card.state_for(@user)
+    assert_equal 1, state.reps
+    assert_equal Time.utc(2026, 11, 21, 12), state.last_reviewed_at
+
+    results = Syncing::ApplyOps.call(user: @user, ops: [
+      review_op(op_id: "op-old", rating: 1, reviewed_at: "2026-11-21T10:00:00.000Z")
+    ])
+    assert_equal [ "duplicate" ], results.map(&:status)
+  end
+
   test "caps batch size" do
     ops = 1001.times.map { |i| review_op(op_id: "op-#{i}") }
     results = Syncing::ApplyOps.call(user: @user, ops: ops)

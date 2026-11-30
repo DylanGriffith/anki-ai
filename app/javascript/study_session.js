@@ -236,7 +236,9 @@ class StudySession {
 
   async handleResults(results, ops) {
     const byId = new Map(results.map((r) => [r.op_id, r.status]))
-    const definitive = ["applied", "duplicate", "invalid"]
+    // "stale": the server already has a newer review for that card (two tabs,
+    // an old outbox flushed late); the op is acknowledged, not retried.
+    const definitive = ["applied", "duplicate", "invalid", "stale"]
     const removals = ops
       .filter((op) => definitive.includes(byId.get(op.op_id)))
       .map((op) => this.outbox.remove(op.op_id))

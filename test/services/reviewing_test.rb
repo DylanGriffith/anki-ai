@@ -155,6 +155,26 @@ class Reviewing::ApplyTest < ActiveSupport::TestCase
     assert_in_delta yesterday.to_f, state.last_reviewed_at.to_f, 5
     assert_in_delta yesterday.to_f, @user.review_logs.sole.reviewed_at.to_f, 5
   end
+
+  test "a review older than the card's latest review raises and changes nothing" do
+    Reviewing::Apply.call(user: @user, card: @card, rating: 3, reviewed_at: 1.hour.ago)
+    state = @card.state_for(@user)
+
+    assert_raises(Reviewing::Apply::StaleReview) do
+      Reviewing::Apply.call(user: @user, card: @card, rating: 3, reviewed_at: 2.hours.ago)
+    end
+    assert_equal 1, @user.review_logs.count
+    assert_equal 1, state.reload.reps
+    assert_in_delta 1.hour.ago.to_f, state.last_reviewed_at.to_f, 5
+  end
+
+  test "a review at the exact timestamp of the latest review is not stale" do
+    at = Time.now.utc.change(usec: 0)
+    Reviewing::Apply.call(user: @user, card: @card, rating: 3, reviewed_at: at)
+    Reviewing::Apply.call(user: @user, card: @card, rating: 3, reviewed_at: at)
+
+    assert_equal 2, @user.review_logs.count
+  end
 end
 
 class Cards::GenerateTest < ActiveSupport::TestCase

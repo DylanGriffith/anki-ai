@@ -4,6 +4,12 @@ module Reviewing
   # endpoint (which passes its own reviewed_at), so results are identical
   # wherever a review originated.
   class Apply
+    # Raised when a review predates the card's latest already-applied review:
+    # FSRS transitions are only correct in review order, so an out-of-order
+    # review (two tabs, two devices, a stale outbox flushed late) must not be
+    # scheduled from the newer state. The caller decides how to report it.
+    class StaleReview < StandardError; end
+
     SCHEDULER = Fsrs::V6.new
 
     def self.call(user:, card:, rating:, reviewed_at: Time.now.utc, duration_ms: 0, sync_op_id: nil)
@@ -23,6 +29,10 @@ module Reviewing
     def call
       Card.transaction do
         state = find_or_build_state
+        if state.last_reviewed_at && @reviewed_at < state.last_reviewed_at
+          raise StaleReview, "reviewed_at predates the card's latest review"
+        end
+
         result = SCHEDULER.schedule(
           state: { state: state.state.to_sym, stability: state.stability,
                    difficulty: state.difficulty, remaining_steps: state.remaining_steps,
