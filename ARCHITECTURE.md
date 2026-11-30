@@ -87,8 +87,10 @@ Anki's own model (review the parent, subdecks included) doesn't map to a flat de
 Full hierarchy can be layered on later without schema change (`anki_subdeck` keeps the path).
 
 **Reader** (`Anki::Apkg::Reader`): unzip to a temp dir; pick the newest collection
-(`collection.anki21` > `collection.anki2`; schema-11 only — both fixtures, and any deck
-exported with "support older Anki versions"). Read via the sqlite3 gem, read-only:
+(`collection.anki21b` from Anki 23.10+ exports is authoritative — zstd-compressed,
+decompressed via a fiddle binding to the system libzstd (see `lib/anki/zstd.rb`) and
+parsed as schema 18; legacy `collection.anki21` > `collection.anki2` are schema-11).
+Read via the sqlite3 gem, read-only:
 
 - `col.models` / `col.decks` JSON → note types (fields, templates, css) and subdeck paths
 - `notes.flds` (split on `\x1f`), `guid`, tags
@@ -130,13 +132,15 @@ inspect the archive, re-import it).
 
 ## Scheduling — `Fsrs`
 
-**[DECISION 5] — Hand-written FSRS-5** (the version shipped in current stable Anki;
-19 default parameters, well-published). Pure module: `Fsrs.schedule(card_state, rating,
-now) -> next card_state + interval`, no ActiveRecord knowledge. Tests assert
+**[DECISION 5] — Hand-written FSRS, version-isolated.** Started as FSRS-5; the bump
+to FSRS-6 (the version shipped in current stable Anki; 21 default parameters
+including a trainable decay term, well-published) landed as `Fsrs::V6` without
+touching callers — the isolation did its job, and a later bump stays contained to one
+file. Pure module: `Fsrs::V6#schedule(state:, rating, now) -> next card_state +
+interval`, no ActiveRecord knowledge. Tests assert
 determinism, monotonicity (higher rating ⇒ longer interval), correct state transitions
 (new→learning→review, lapse→relearning), and spot values derived from the reference
-implementation. The scheduler is version-isolated (`Fsrs::V5`) so a later bump to
-FSRS-6 is contained.
+implementation.
 
 Queue building per `(deck, user)`: due reviews (due ≤ now) ordered by due; learning
 steps interleaved; new cards ordered by `position`, up to a daily new-card limit and
@@ -231,6 +235,14 @@ scripted fake server, and can be deleted without touching study/import code.
   or anything outside its own generation — tools are scoped to the deck this one
   generation created. Tool errors are returned as results the model can see and correct
   (only infrastructure errors fail a generation), and the loop is bounded (24 turns).
+- Image generation (optional, configured separately by `rake ai:image_config[…,model]`
+  into `ai_settings`): when configured, the agent also offers `generate_image(prompt)`
+  and `search_notes`, served by `Ai::ImagesClient` (same hand-written Net::HTTP style,
+  base64 PNG bytes attached straight into the deck's `media_files`). Image occlusion:
+  the label-free twin of a labeled diagram is requested via the Images API edit
+  round-trip, and `Ai::PixelDiff` (hand-rolled PNG decode + connected components, no
+  gem) diffs the pair to derive mask boxes — vision-model coordinate guessing was
+  measured far worse (~0.3-0.5 IoU) on a real diagram.
 - `Ai::GenerationJob` (Solid Queue) runs the loop and is safe to re-run; the
   "New AI deck" form (description + model dropdown from the cached `/models` list —
   free-text fallback when the API is unreachable) just enqueues and redirects to the
@@ -290,8 +302,8 @@ Anki-like typography.
   DevTools network emulation + the service-worker offline test hook — CDP emulation
   alone does not reach SW-context fetches), export, AI generation (fake server).
   System tests save screenshots to `screenshots/` at key points; committed as evidence.
-- CI (`.github/workflows/ci.yml`) keeps brakeman/bundler-audit; test jobs added when
-  the suite is real.
+- CI (`.github/workflows/ci.yml`) runs brakeman/bundler-audit/importmap audit, RuboCop,
+  and the unit + system test suites on every push and pull request.
 
 ## Dependency policy — proposed Gemfile (post-trim)
 
@@ -310,10 +322,12 @@ Anki-like typography.
 
 ## Key risks / accepted trade-offs
 
-- Schema-11 only for import (covers both fixtures; modern Anki can still export it;
-  `.anki21b`/zstd would need a zstd binding — deferred).
+- Schema-11 (legacy members) and schema-18 `.anki21b` (zstd via system libzstd) imports;
+  other collection schema versions raise a clear error.
 - FSRS parameters ship as defaults (no optimizer/training in v1); per-user tuning later.
-- Offline sessions resume from the last rendered page; ops always sync. No multi-device
-  conflict resolution beyond last-write-wins per card + idempotent op ledger.
+- Offline sessions resume from the last rendered page; ops always sync. Multi-device
+  conflict resolution is monotonic: reviews older than the card's latest applied review
+  are acknowledged as `stale` and dropped, never regressing the card, plus the
+  idempotent op ledger.
 - Export maps FSRS→SM-2 columns lossily (as Anki itself does in reverse); re-import into
   Anki re-derives fine, but FSRS parameters don't round-trip.
