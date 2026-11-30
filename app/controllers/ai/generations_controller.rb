@@ -10,7 +10,7 @@ module Ai
       @models = fetch_models
       @generation = current_user.ai_generations.new(
         mode: params[:deck_id] ? :add_cards : :create_deck,
-        card_limit: DEFAULT_CARD_LIMIT
+        card_limit: Ai::Agent::Context::DEFAULT_CARD_LIMIT
       )
       if params[:deck_id]
         @generation.deck = current_user.decks.find(params[:deck_id])
@@ -45,9 +45,6 @@ module Ai
 
     private
 
-    # The forms ask for a card count; the agent stops at it no matter what.
-    DEFAULT_CARD_LIMIT = 20
-
     # One param bag for both modes: a deck_id posts the "add cards to that
     # deck" form (owner-only via current_user.decks), otherwise a new deck
     # is built from scratch.
@@ -57,7 +54,7 @@ module Ai
         deck: params[:deck_id].present? ? current_user.decks.find(params[:deck_id]) : nil,
         model: params[:model].to_s.strip,
         prompt: params[:prompt].to_s.strip,
-        card_limit: params[:card_limit].present? ? params[:card_limit].to_i : DEFAULT_CARD_LIMIT,
+        card_limit: params[:card_limit].present? ? params[:card_limit].to_i : Ai::Agent::Context::DEFAULT_CARD_LIMIT,
         insert_mode: params[:insert_mode] == "up_next" ? :up_next : :append
       }
     end
