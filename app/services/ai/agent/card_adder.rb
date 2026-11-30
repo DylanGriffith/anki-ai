@@ -4,7 +4,7 @@ module Ai
     # create_deck — the deck (generation.deck) already exists and may hold
     # cards and note types the agent stays consistent with. The generation's
     # insert mode decides where the new cards land in the new-card queue
-    # (Base#note_position).
+    # (Context#note_position).
     class CardAdder < Base
       def initial_deck
         @generation.deck or raise Error, "generation has no deck to add cards to"
@@ -12,7 +12,7 @@ module Ai
 
       def role_prompt
         "You are a flashcard card writer for a spaced-repetition study app (Anki-style). " \
-          "The user already has the deck \"#{deck.name}\" and wants additional cards for it."
+          "The user already has the deck \"#{@context.deck.name}\" and wants additional cards for it."
       end
 
       def workflow_prompt
@@ -33,10 +33,11 @@ module Ai
       SAMPLE_FIELD_MAX = 200
 
       def existing_deck_prompt
-        total = @deck.notes.count
+        deck = @context.deck
+        total = deck.notes.count
         return "" if total.zero?
 
-        sample = @deck.notes.order(:id).limit(SAMPLE_NOTES).map do |note|
+        sample = deck.notes.order(:id).limit(SAMPLE_NOTES).map do |note|
           fields = note.fields.map { |v| v.to_s.truncate(SAMPLE_FIELD_MAX) }.join(" | ")
           "  - (#{note.note_type.name}) #{fields}"
         end.join("\n")

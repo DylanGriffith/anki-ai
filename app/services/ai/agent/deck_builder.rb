@@ -29,16 +29,6 @@ module Ai
       def require_deck_message
         "create the deck first (create_deck) before using this tool"
       end
-
-      def create_deck(args)
-        return [ { error: "deck already created for this generation" }, true ] if @deck
-
-        @deck = Deck.create!(user: @user, name: args.fetch("name").to_s.strip,
-                             description: args["description"].to_s.strip)
-        @generation.update!(deck: @deck)
-        @generation.log!(type: "status", text: "deck created", deck: @deck.name)
-        [ { deck_id: @deck.id, name: @deck.name }, false ]
-      end
     end
   end
 end
