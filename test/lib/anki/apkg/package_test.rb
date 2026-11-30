@@ -74,16 +74,20 @@ class Anki::Apkg::PackageTest < ActiveSupport::TestCase
   end
 
   test "prefers collection.anki21 over collection.anki2" do
-    path = build_package.write(Tempfile.new(%w[test .apkg]).path)
-    # Re-zip the same collection as .anki21 alongside .anki2
-    Dir.mktmpdir do |dir|
-      system("unzip", "-oq", path.to_s, "-d", dir, exception: true)
-      FileUtils.cp(File.join(dir, "collection.anki2"), File.join(dir, "collection.anki21"))
-      system("zip", "-qj", path.to_s, File.join(dir, "collection.anki21"), exception: true)
-    end
+    # with_apkg keeps the Tempfile referenced for the block's duration: an
+    # unreferenced Tempfile's finalizer deletes the file at the next GC, and
+    # unzip raced that finalizer on CI.
+    with_apkg(build_package, "test") do |path|
+      # Re-zip the same collection as .anki21 alongside .anki2
+      Dir.mktmpdir do |dir|
+        system("unzip", "-oq", path.to_s, "-d", dir, exception: true)
+        FileUtils.cp(File.join(dir, "collection.anki2"), File.join(dir, "collection.anki21"))
+        system("zip", "-qj", path.to_s, File.join(dir, "collection.anki21"), exception: true)
+      end
 
-    Anki::Apkg::Package.new(path).extract! do |pkg|
-      assert_match %r{collection\.anki21\z}, pkg.real_collection_path.to_s
+      Anki::Apkg::Package.new(path).extract! do |pkg|
+        assert_match %r{collection\.anki21\z}, pkg.real_collection_path.to_s
+      end
     end
   end
 
