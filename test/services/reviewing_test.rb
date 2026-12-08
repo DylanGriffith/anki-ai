@@ -57,6 +57,10 @@ class Reviewing::QueueBuilderTest < ActiveSupport::TestCase
     queue = Reviewing::QueueBuilder.call(user: @user, deck: @deck)
     assert_equal 1, queue[:cards].size, "1 new budget left after 1 introduced today"
     assert_equal 1, queue[:counts][:new_done_today]
+
+    review(@deck.cards.order(:position).first, 1)
+    queue = Reviewing::QueueBuilder.call(user: @user, deck: @deck)
+    assert_equal 1, queue[:counts][:new_remaining], "rating the same new card again uses no second introduction"
   end
 
   test "daily review limit counts today's reviews, including introductions" do

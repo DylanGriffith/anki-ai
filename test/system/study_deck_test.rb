@@ -3,6 +3,55 @@ require "application_system_test_case"
 class StudyDeckTest < ApplicationSystemTestCase
   include StudySystemHelpers
 
+  test "remaining counts follow new cards, reviews and repeated retries" do
+    deck = login_and_import
+    review_card, new_card = deck.cards.order(:position, :id).first(2)
+    Reviewing::Apply.call(user: deck.user, card: review_card, rating: 4, reviewed_at: 10.days.ago)
+    review_card.state_for(deck.user).update!(due: 1.minute.ago)
+
+    visit study_deck_path(deck)
+    assert_text "hello"
+    assert_study_counts(new_count: 2, retries: 0, reviews: 1, current: "review")
+    click_submit("Show Answer")
+    assert_study_counts(new_count: 2, retries: 0, reviews: 1, current: "review")
+    click_rating(1)
+
+    assert_text "dog"
+    assert_study_counts(new_count: 2, retries: 1, reviews: 0, current: "new")
+    click_submit("Show Answer")
+    click_rating(1)
+
+    assert_text "water"
+    assert_study_counts(new_count: 1, retries: 2, reviews: 0, current: "new")
+    click_submit("Show Answer")
+    click_rating(4)
+
+    assert_text "dog"
+    assert_study_counts(new_count: 0, retries: 2, reviews: 0, current: "retry")
+    click_submit("Show Answer")
+    click_rating(1)
+    assert_text "dog"
+    assert_study_counts(new_count: 0, retries: 2, reviews: 0, current: "retry")
+    click_submit("Show Answer")
+    click_rating(4)
+
+    assert_text "hello"
+    assert_study_counts(new_count: 0, retries: 1, reviews: 0, current: "retry")
+    click_submit("Show Answer")
+    click_rating(4)
+
+    assert_text "3 cards reviewed and synced"
+    assert_study_counts(new_count: 0, retries: 0, reviews: 0, current: nil)
+    assert_equal %w[again again easy], ReviewLog.where(card: new_card).order(:reviewed_at).pluck(:rating)
+  end
+
+  def assert_study_counts(new_count:, retries:, reviews:, current:)
+    { new: new_count, retry: retries, review: reviews }.each do |category, count|
+      current_selector = category.to_s == current ? '[aria-current="true"]' : ":not([aria-current])"
+      assert_selector "#study-counts [data-category='#{category}']#{current_selector} [data-count]", exact_text: count.to_s
+    end
+  end
+
   test "full study session: reveal, rate, progress and audio" do
     deck = login_and_import
 

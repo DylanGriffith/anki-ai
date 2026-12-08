@@ -24,7 +24,7 @@ module Reviewing
                           .where(card: @deck.cards)
                           .where("reviewed_at >= ?", day_start)
                           .where.not(card_id: reviewed_earlier_card_ids)
-                          .count
+                          .distinct.count(:card_id)
 
       review_budget = [ @deck.reviews_per_day - reviews_done, 0 ].max
       new_budget = [ @deck.new_per_day - new_done, 0 ].max

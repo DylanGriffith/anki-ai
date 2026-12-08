@@ -5,7 +5,11 @@
 
 <div class="page-header">
   <h1><%= @deck.name %></h1>
-  <span class="deck-meta"><%= pluralize(@counts[:due_now], "due") %> · <%= pluralize(@counts[:new_remaining], "new") %></span>
+  <div id="study-counts" class="study-counts" role="status" aria-label="Cards remaining">
+    <span class="study-count--new" data-category="new"><span class="study-count-label">New: </span><span data-count><%= @counts[:new_remaining] %></span></span>
+    <span class="study-count--retry" data-category="retry"><span class="study-count-label">Retries: </span><span data-count>0</span></span>
+    <span class="study-count--review" data-category="review"><span class="study-count-label">Reviews: </span><span data-count><%= @cards.size - @counts[:new_remaining] %></span></span>
+  </div>
   <%= link_to "Done", deck_path(@deck), class: "btn btn--secondary" %>
 </div>
 

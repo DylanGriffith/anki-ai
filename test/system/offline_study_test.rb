@@ -82,8 +82,8 @@ class OfflineStudyTest < ApplicationSystemTestCase
     assert_selector "button[name='rating'][value='3']", text: /Good/
     evidence("step4_offline_reveal")
 
-    # Rate all three cards; every review lands in the outbox
-    click_rating(3)
+    # Rate all three cards and retry the first; every review lands in the outbox.
+    click_rating(1)
     assert_text "dog"
     click_submit("Show Answer")
     click_rating(4)
@@ -91,11 +91,15 @@ class OfflineStudyTest < ApplicationSystemTestCase
     click_submit("Show Answer")
     assert_text "l'eau"
     click_rating(3)
+    assert_text "hello"
+    assert_selector "#study-counts [data-category='retry'][aria-current='true'] [data-count]", exact_text: "1"
+    click_submit("Show Answer")
+    click_rating(3)
 
     # The session ends with a clear offline state, not a network error
     assert_text "Session complete"
-    assert_text "3 reviews saved offline"
-    assert_equal 3, page.evaluate_script("window.__studySession.pending")
+    assert_text "4 reviews saved offline"
+    assert_equal 4, page.evaluate_script("window.__studySession.pending")
     assert_equal true, page.evaluate_script("window.__studySession.offline")
     evidence("step4_offline_complete")
 
@@ -115,7 +119,7 @@ class OfflineStudyTest < ApplicationSystemTestCase
     assert_text "Study Test" # page header from the cached study page
     # The cached queue knows these cards were already reviewed offline
     wait_until_js("window.__studySession && window.__studySession.ready")
-    assert_equal 3, page.evaluate_script("window.__studySession.pending")
+    assert_equal 4, page.evaluate_script("window.__studySession.pending")
     assert_text "All caught up"
     evidence("step4_offline_navigation")
 
@@ -124,19 +128,21 @@ class OfflineStudyTest < ApplicationSystemTestCase
     settle
     wait_until_js("window.__studySession && window.__studySession.pending === 0")
 
-    assert_equal 3, SyncOp.count
-    assert_equal 3, ReviewLog.count
-    assert_equal 3, ReviewLog.where.not(sync_op_id: nil).pluck(:sync_op_id).uniq.length
+    assert_equal 4, SyncOp.count
+    assert_equal 4, ReviewLog.count
+    assert_equal 4, ReviewLog.where.not(sync_op_id: nil).pluck(:sync_op_id).uniq.length
     assert CardState.exists?(state: :review) # Easy rating graduated a card
-    assert_equal 3, ReviewLog.where(card_id: deck.cards.pluck(:id)).count
+    assert_equal 4, ReviewLog.where(card_id: deck.cards.pluck(:id)).count
+    first_card = deck.cards.order(:position, :id).first
+    assert_equal %w[again good], ReviewLog.where(card: first_card).order(:reviewed_at).pluck(:rating)
     evidence("step4_synced")
 
     # Nothing double-applies when the page reloads with the outbox empty
     visit study_deck_path(deck)
     assert_text "No cards ready right now"
-    assert_text "3 reviews, 3 new cards"
-    assert_equal 3, SyncOp.count
-    assert_equal 3, ReviewLog.count
+    assert_text "4 reviews, 3 new cards"
+    assert_equal 4, SyncOp.count
+    assert_equal 4, ReviewLog.count
     evidence("step4_synced_waiting_screen")
   end
 

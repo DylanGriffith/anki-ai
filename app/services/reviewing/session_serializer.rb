@@ -34,12 +34,32 @@ module Reviewing
     def serialize_card(card)
       question = CardHtml.render(card, side: :question, media_url: @media_url)
       answer = CardHtml.render(card, side: :answer, front_side: question, media_url: @media_url)
+      state = card.state_for(@user)
+      initial_state = {
+        state: state&.state&.to_sym || :new,
+        stability: state&.stability,
+        difficulty: state&.difficulty,
+        remaining_steps: state&.remaining_steps || 0,
+        last_review: state&.last_reviewed_at
+      }
+      now = Time.now.utc
+      outcomes = rating_outcomes(initial_state, now)
       data = {
         "id" => card.id,
+        "category" => initial_state[:state] == :new ? "new" : "review",
         "question_html" => question,
         "answer_html" => answer,
-        "intervals" => interval_previews(card)
+        "intervals" => outcomes.map { |result| format_interval(result.interval) }
       }
+      again = outcomes.first
+      if learning_step?(again)
+        data["retry_delay"] = again.interval
+        # Learning steps are fixed after Again. Graduation intervals depend on
+        # the memory state after each retry and are computed when the rating syncs.
+        data["retry_intervals"] = rating_outcomes(again.state, again.due).map do |result|
+          format_interval(result.interval) if learning_step?(result)
+        end
+      end
       typed = typed_answer(card)
       data["typed_answer"] = typed unless typed.nil?
       data
@@ -56,22 +76,14 @@ module Reviewing
       fields[field_name.strip].to_s
     end
 
-    # Interval preview per rating button, mirroring Anki.
-    def interval_previews(card)
-      state = card.state_for(@user)
+    def rating_outcomes(state, now)
       (1..4).map do |rating|
-        result = @scheduler.schedule(
-          state: {
-            state: state&.state&.to_sym || :new,
-            stability: state&.stability,
-            difficulty: state&.difficulty,
-            remaining_steps: state&.remaining_steps || 0,
-            last_review: state&.last_reviewed_at
-          },
-          rating: rating
-        )
-        format_interval(result.interval)
+        @scheduler.schedule(state: state, rating: rating, now: now)
       end
+    end
+
+    def learning_step?(result)
+      %i[learning relearning].include?(result.state.state) && result.interval < 1.day
     end
 
     def format_interval(interval)

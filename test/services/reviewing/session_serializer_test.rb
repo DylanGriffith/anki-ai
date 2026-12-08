@@ -37,6 +37,9 @@ class Reviewing::SessionSerializerTest < ActiveSupport::TestCase
 
     first = session["cards"].first
     assert_equal cards.first.id, first["id"]
+    assert_equal "new", first["category"]
+    assert_equal 60, first["retry_delay"]
+    assert_equal [ "1m", "6m", "10m", nil ], first["retry_intervals"]
     assert_includes first["question_html"], "hello"
     assert_not_includes first["question_html"], "bonjour"
     # answer side embeds FrontSide (question repeats) plus the answer
@@ -47,6 +50,16 @@ class Reviewing::SessionSerializerTest < ActiveSupport::TestCase
     # four interval previews like Anki's rating buttons
     assert_equal 4, first["intervals"].length
     assert(first["intervals"].all? { |i| i.match?(/\A\d+[md]\z/) })
+  end
+
+  test "previously studied cards start in the review category" do
+    card = @deck.cards.order(:position, :id).first
+    Reviewing::Apply.call(user: @user, card: card, rating: 4)
+
+    session = Reviewing::SessionSerializer.call(user: @user, deck: @deck, cards: [ card ])
+
+    assert_equal "review", session["cards"].first["category"]
+    assert_equal 600, session["cards"].first["retry_delay"]
   end
 
   test "type-answer cards embed the expected answer and a typebox" do

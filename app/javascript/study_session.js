@@ -44,8 +44,12 @@ class StudySession {
     this.cardEl = root.querySelector(".study-card")
     this.barEl = root.querySelector(".answer-bar")
     this.statusEl = root.querySelector(".sync-status")
+    this.countEls = document.querySelectorAll("#study-counts [data-category]")
     this.cards = data.cards
     this.index = 0
+    this.retries = []
+    this.remaining = { new: 0, retry: 0, review: 0 }
+    this.currentCard = null
     this.revealed = false
     this.completed = false
     this.reviewed = 0
@@ -66,6 +70,7 @@ class StudySession {
     // not yet synced; skip them so no card is reviewed twice before syncing.
     const queued = await this.outbox.reviewedCardIds()
     this.cards = this.data.cards.filter((card) => !queued.has(card.id))
+    for (const card of this.cards) this.remaining[card.category] += 1
     this.pending = await this.outbox.count()
     this.updateStatus()
     this.render()
@@ -79,8 +84,14 @@ class StudySession {
   // ---- session flow --------------------------------------------------
 
   render() {
-    if (this.index >= this.cards.length) return this.renderComplete()
-    const card = this.cards[this.index]
+    const nextRetry = this.retries[0]
+    const nextCard = this.cards[this.index]
+    // Show due retries between cards. When the original queue runs out,
+    // study the earliest retry ahead of time so the session can finish.
+    const card = nextRetry && (!nextCard || nextRetry.due <= Date.now()) ? this.retries.shift() : nextCard
+    this.currentCard = card
+    this.renderCounts()
+    if (!card) return this.renderComplete()
     this.revealed = false
     this.completed = false
     this.shownAt = performance.now()
@@ -93,10 +104,21 @@ class StudySession {
     this.updateStatus()
   }
 
+  renderCounts() {
+    for (const item of this.countEls) {
+      const category = item.dataset.category
+      const count = item.querySelector("[data-count]")
+      const value = String(this.remaining[category])
+      if (count.textContent !== value) count.textContent = value
+      if (category === this.currentCard?.category) item.setAttribute("aria-current", "true")
+      else item.removeAttribute("aria-current")
+    }
+  }
+
   reveal() {
-    if (this.revealed || this.completed) return
+    if (this.revealed || !this.currentCard || this.saving) return
     this.revealed = true
-    const card = this.cards[this.index]
+    const card = this.currentCard
     const typed = this.cardEl.querySelector("input.typebox")?.value ?? ""
     this.cardEl.innerHTML = card.answer_html
     this.applyTypedAnswer(card, typed)
@@ -105,7 +127,8 @@ class StudySession {
     const labels = ["Again", "Hard", "Good", "Easy"]
     const styles = ["btn btn--danger", "btn btn--secondary", "btn", "btn btn--easy"]
     labels.forEach((label, i) => {
-      const btn = this.button(`${label} <small>${card.intervals[i]}</small>`, styles[i], () => this.rate(i + 1))
+      const interval = card.intervals[i]
+      const btn = this.button(interval ? `${label} <small>${interval}</small>` : label, styles[i], () => this.rate(i + 1))
       btn.name = "rating"
       btn.value = String(i + 1)
       this.barEl.appendChild(btn)
@@ -113,8 +136,9 @@ class StudySession {
   }
 
   async rate(rating) {
-    if (!this.revealed || this.completed) return
-    const card = this.cards[this.index]
+    if (!this.revealed || !this.currentCard || this.saving) return
+    const card = this.currentCard
+    const reviewedAt = new Date()
     const op = {
       op_id: newOpId(),
       kind: "review",
@@ -122,31 +146,36 @@ class StudySession {
         card_id: card.id,
         rating: rating,
         duration_ms: Math.round(performance.now() - this.shownAt),
-        reviewed_at: new Date().toISOString()
+        reviewed_at: reviewedAt.toISOString()
       }
     }
-    this.reviewed += 1
-    this.index += 1
-    if (this.offline || !navigator.onLine) {
-      // Count the op before rendering so the complete screen (if this was the
-      // last card) shows the right number instead of the previous pending.
-      this.pending += 1
-      this.render()
+    // Persist before showing the next card. The outbox sends an Again rating
+    // before any later attempt on the same card, even if the network changes.
+    this.saving = true
+    try {
       await this.outbox.add(op)
-      this.updateStatus()
-    } else {
-      this.render()
-      try {
-        await this.handleResults(await syncOps([op]), [op])
-      } catch {
-        // Network dropped mid-rating: this review still counts, it just syncs later.
-        this.offline = true
-        await this.outbox.add(op)
-        this.pending += 1
-        if (this.completed) this.renderComplete() // replace the "synced, reloading" message
-        this.updateStatus()
-      }
+      this.revealed = false
+    } catch {
+      this.statusEl.hidden = false
+      this.statusEl.textContent = "Could not save this review. Select your rating to try again."
+      return
+    } finally {
+      this.saving = false
     }
+    this.remaining[card.category] -= 1
+    if (card.category !== "retry") {
+      this.reviewed += 1
+      this.index += 1
+    }
+    if (rating === 1 && card.retry_delay) {
+      this.retries.push({ ...card, category: "retry", intervals: card.retry_intervals,
+        due: reviewedAt.getTime() + card.retry_delay * 1000 })
+      this.retries.sort((a, b) => a.due - b.due)
+      this.remaining.retry += 1
+    }
+    this.pending = await this.outbox.count()
+    this.render()
+    this.flush()
   }
 
   renderComplete() {
@@ -159,18 +188,22 @@ class StudySession {
     this.barEl.appendChild(done)
 
     const plural = (n) => `${n} review${n === 1 ? "" : "s"}`
-    if (this.reviewed > 0 && (this.pending > 0 || this.offline)) {
+    if (this.reviewed > 0) {
+      const message = this.offline
+        ? `<p class="muted">${plural(this.pending)} saved offline — they will sync automatically when you are back online.</p>`
+        : ""
+      const progress = this.offline ? "." : this.pending > 0 ? ". Syncing reviews…" : " and synced. Reloading…"
       this.cardEl.innerHTML = `
         <div class="card">
-          <p><strong>Session complete.</strong> ${this.reviewed} card${this.reviewed === 1 ? "" : "s"} reviewed.</p>
-          <p class="muted">${plural(this.pending)} saved offline — they will sync automatically when you are back online.</p>
+          <p><strong>Session complete.</strong> ${this.reviewed} card${this.reviewed === 1 ? "" : "s"} reviewed${progress}</p>
+          ${message}
         </div>`
-    } else if (this.reviewed > 0) {
-      this.cardEl.innerHTML = `
-        <div class="card">
-          <p><strong>Session complete.</strong> ${this.reviewed} card${this.reviewed === 1 ? "" : "s"} reviewed and synced. Reloading…</p>
-        </div>`
-      setTimeout(() => { if (!this.offline && this.pending === 0) location.reload() }, 1200)
+      if (!this.offline && this.pending === 0 && !this.reloadTimer) {
+        this.reloadTimer = setTimeout(() => {
+          this.reloadTimer = null
+          if (this.root.isConnected && !this.offline && this.pending === 0) location.reload()
+        }, 1200)
+      }
     } else {
       this.cardEl.innerHTML = `
         <div class="card">
@@ -197,33 +230,32 @@ class StudySession {
   // ---- sync ----------------------------------------------------------
 
   async flush() {
-    if (this.flushing) return
+    if (!this.root.isConnected) return
+    if (this.flushing) {
+      this.flushRequested = true
+      return
+    }
     this.flushing = true
     try {
-      const ops = await this.outbox.all()
-      if (ops.length) {
-        try {
-          const results = await syncOps(ops)
-          this.offline = false
-          await this.handleResults(results, ops)
-        } catch {
-          this.offline = true
-        }
+      if (navigator.onLine) {
+        const ops = (await this.outbox.all()).slice(0, 1000)
+        if (ops.length) await this.handleResults(await syncOps(ops), ops)
+        this.offline = false
       }
+    } catch {
+      this.offline = true
     } finally {
-      this.flushing = false
       this.pending = await this.outbox.count()
-      this.updateStatus()
-      // Ops still queued: keep retrying periodically — the online event can be
-      // missed (sleeping devices, captive portals), and one cheap failed fetch
-      // every few seconds heals it.
-      if (this.pending > 0) this.scheduleRetry()
-      // Finished offline, connection came back: reload into the server's
-      // authoritative queue.
-      if (this.completed && this.pending === 0 && !this.offline && this.reviewed > 0) {
-        setTimeout(() => location.reload(), 1200)
-      }
+      this.flushing = false
+      if (this.completed && this.root.isConnected) this.renderComplete()
+      else this.updateStatus()
     }
+    if (this.flushRequested) {
+      this.flushRequested = false
+      return this.flush()
+    }
+    // The online event can be missed on sleeping devices or captive portals.
+    if (this.pending > 0) this.scheduleRetry()
   }
 
   scheduleRetry() {
@@ -339,7 +371,7 @@ class StudySession {
   }
 
   onKeydown(event) {
-    if (this.completed) return
+    if (!this.root.isConnected || !this.currentCard || this.saving) return
     if (event.key === "Enter" && event.target.classList?.contains("typebox")) {
       event.preventDefault()
       this.reveal()

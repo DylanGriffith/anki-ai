@@ -145,6 +145,12 @@ button.linklike {
 audio { width: 100%; margin-top: 12px; }
 
 /* Study (step 3) */
+.study-counts { display: flex; gap: 10px; align-items: baseline; font-weight: 700; font-variant-numeric: tabular-nums; }
+.study-count--new { color: var(--accent); }
+.study-count--retry { color: var(--danger); }
+.study-count--review { color: #1e7d32; }
+.study-counts [aria-current="true"] { text-decoration: underline; text-underline-offset: 0.2em; }
+.study-count-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .anki-card { overflow-wrap: break-word; }
 /* Card content must never overflow the page: deck CSS may set fixed image
    sizes, so clamp with !important (like Anki's own reviewer does). */
