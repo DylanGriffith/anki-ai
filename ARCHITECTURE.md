@@ -144,8 +144,9 @@ implementation.
 
 Queue building per `(deck, user)`: due reviews (due ≤ now) ordered by due; learning
 steps interleaved; new cards ordered by `position`, up to a daily new-card limit and
-review limit (deck settings columns: `new_per_day`, `reviews_per_day`, defaults
-Anki-like). "Add to next" = create card with `position` below the current minimum.
+review limit (`new_per_day`, `reviews_per_day`). The per-deck
+`new_cards_ignore_review_limit` setting lets new cards use their full daily budget.
+"Add to next" = create card with `position` below the current minimum.
 
 ## Offline review & sync
 

@@ -30,12 +30,15 @@ module Reviewing
       new_budget = [ @deck.new_per_day - new_done, 0 ].max
 
       due_cards = due_states.order(:due).limit(review_budget).map(&:card)
+      unless @deck.new_cards_ignore_review_limit?
+        new_budget = [ new_budget, review_budget - due_cards.size ].min
+      end
       new_cards = new_queue.limit(new_budget).to_a
 
       @counts = {
         due_now: due_states.count,
         due_learning_future: future_learning_count,
-        new_remaining: [ new_queue.count, new_budget ].min,
+        new_remaining: new_cards.size,
         reviews_done_today: reviews_done,
         new_done_today: new_done,
         next_due_at: next_due_at

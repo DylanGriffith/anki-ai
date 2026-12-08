@@ -71,6 +71,39 @@ class Reviewing::QueueBuilderTest < ActiveSupport::TestCase
     assert_equal 5, queue[:counts][:reviews_done_today]
   end
 
+  test "new cards share the remaining review budget by default" do
+    now = Time.utc(2026, 12, 8, 12)
+    @deck.update!(reviews_per_day: 3, new_per_day: 3)
+    due_card = add_card("due", 1)
+    reviewed_card = add_card("reviewed today", 2)
+    first_new = add_card("first new", 3)
+    add_card("second new", 4)
+    review(due_card, 4, at: now - 10.days)
+    review(reviewed_card, 4, at: now - 1.hour)
+
+    queue = Reviewing::QueueBuilder.call(user: @user, deck: @deck, now: now)
+
+    assert_equal [ due_card, first_new ], queue[:cards]
+    assert_equal 1, queue[:counts][:new_remaining]
+  end
+
+  test "ignoring the review limit still caps new cards at their remaining daily limit" do
+    now = Time.utc(2026, 12, 8, 12)
+    @deck.update!(reviews_per_day: 1, new_per_day: 2, new_cards_ignore_review_limit: true)
+    due_card = add_card("due", 1)
+    introduced_card = add_card("introduced today", 2)
+    first_new = add_card("first new", 3)
+    add_card("second new", 4)
+    review(due_card, 4, at: now - 10.days)
+    review(introduced_card, 4, at: now - 1.hour)
+
+    queue = Reviewing::QueueBuilder.call(user: @user, deck: @deck, now: now)
+
+    assert_equal [ first_new ], queue[:cards]
+    assert_equal 1, queue[:counts][:new_remaining]
+    assert_equal 1, queue[:counts][:due_now]
+  end
+
   test "learning cards due in the future are not queued but reported" do
     card = add_card("learn", 1)
     review(card, 3) # good: learning, due in 10 minutes

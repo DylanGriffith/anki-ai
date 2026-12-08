@@ -25,6 +25,11 @@
     </div>
   </div>
 
+  <div class="checkbox-row">
+    <%= f.check_box :new_cards_ignore_review_limit %>
+    <%= f.label :new_cards_ignore_review_limit, "New cards ignore review limit", class: "inline" %>
+  </div>
+
   <%= f.submit deck.persisted? ? "Save deck" : "Create deck" %>
   <%= link_to "Cancel", deck.persisted? ? deck : decks_path, class: "btn btn--secondary" %>
 <% end %>

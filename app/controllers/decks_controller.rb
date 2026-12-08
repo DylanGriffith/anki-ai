@@ -113,7 +113,8 @@ class DecksController < ApplicationController
   end
 
   def deck_params
-    params.require(:deck).permit(:name, :description, :visibility, :new_per_day, :reviews_per_day)
+    params.require(:deck).permit(:name, :description, :visibility, :new_per_day, :reviews_per_day,
+                                 :new_cards_ignore_review_limit)
   end
 
   # Streams the generated .apkg in chunks and deletes the tempfile once the

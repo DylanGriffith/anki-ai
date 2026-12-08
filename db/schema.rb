@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_11_22_200000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_08_120000) do
   create_table "active_storage_attachments", force: :cascade do |t|
     t.string "name", null: false
     t.string "record_type", null: false
@@ -117,6 +117,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_22_200000) do
     t.integer "reviews_per_day", default: 200, null: false
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.boolean "new_cards_ignore_review_limit", default: false, null: false
     t.index ["user_id", "name"], name: "index_decks_on_user_id_and_name", unique: true
     t.index ["user_id"], name: "index_decks_on_user_id"
     t.index ["visibility"], name: "index_decks_on_visibility"
