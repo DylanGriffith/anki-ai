@@ -1,19 +1,22 @@
 module Reviewing
   # Builds the study queue for a (deck, user): due learning/relearning/review
-  # cards first (by due), then new cards (by position), respecting the deck's
-  # daily limits. New cards may have no card_state row yet (created lazily on
-  # first review); those count as new.
+  # cards (by due) and new cards (by position) are randomly interleaved,
+  # respecting the deck's daily limits. Relative order is preserved within each
+  # group, so the oldest due card and the next-position new card still come
+  # first in their own groups. New cards may have no card_state row yet
+  # (created lazily on first review); those count as new.
   class QueueBuilder
-    def self.call(user:, deck:, now: Time.now.utc)
-      new(user: user, deck: deck, now: now).call
+    def self.call(user:, deck:, now: Time.now.utc, rng: Random.new)
+      new(user: user, deck: deck, now: now, rng: rng).call
     end
 
     attr_reader :counts
 
-    def initialize(user:, deck:, now:)
+    def initialize(user:, deck:, now:, rng:)
       @user = user
       @deck = deck
       @now = now
+      @rng = rng
     end
 
     def call
@@ -44,13 +47,29 @@ module Reviewing
         next_due_at: next_due_at
       }
 
-      { cards: due_cards + new_cards, counts: @counts }
+      { cards: interleave_cards(due_cards, new_cards), counts: @counts }
     end
 
     private
 
     def day_start
       @now.beginning_of_day
+    end
+
+    # Randomly choose the next card group, weighted by how many cards remain
+    # in each. Every interleaving of the two groups is therefore equally likely
+    # while each group keeps its due/position order.
+    def interleave_cards(due_cards, new_cards)
+      due = due_cards.dup
+      new = new_cards.dup
+      queue = []
+
+      until due.empty? && new.empty?
+        next_from_due = @rng.rand(due.size + new.size) < due.size
+        queue << (next_from_due ? due.shift : new.shift)
+      end
+
+      queue
     end
 
     # Due learning/relearning/review states for this user in this deck.

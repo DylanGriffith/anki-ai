@@ -10,32 +10,35 @@ class StudyDeckTest < ApplicationSystemTestCase
     review_card.state_for(deck.user).update!(due: 1.minute.ago)
 
     visit study_deck_path(deck)
-    assert_text "hello"
-    assert_study_counts(new_count: 2, retries: 0, reviews: 1, current: "review")
+    wait_until_js("window.__studySession && window.__studySession.ready && window.__studySession.currentCard")
+    assert_study_counts(new_count: 2, retries: 0, reviews: 1, current: :from_page)
+
+    # The queue randomly interleaves the review card with the new cards, so
+    # drive the session from the current card's category instead of assuming
+    # a fixed card order.
+    expected = { new: 2, retry: 0, review: 1 }
+    3.times do |index|
+      category = current_card_category.to_sym
+      click_submit("Show Answer")
+      click_rating(index < 2 ? 1 : 4)
+
+      expected[category] -= 1
+      expected[:retry] += 1 if index < 2
+      assert_study_counts(
+        new_count: expected[:new], retries: expected[:retry],
+        reviews: expected[:review], current: :from_page
+      )
+    end
+
+    assert_equal "retry", current_card_category
+
+    # Again on a retry requeues it ahead of the other retry; Easy then resolves
+    # both retries and finishes the session.
     click_submit("Show Answer")
-    assert_study_counts(new_count: 2, retries: 0, reviews: 1, current: "review")
     click_rating(1)
-
-    assert_text "dog"
-    assert_study_counts(new_count: 2, retries: 1, reviews: 0, current: "new")
-    click_submit("Show Answer")
-    click_rating(1)
-
-    assert_text "water"
-    assert_study_counts(new_count: 1, retries: 2, reviews: 0, current: "new")
-    click_submit("Show Answer")
-    click_rating(4)
-
-    assert_text "dog"
     assert_study_counts(new_count: 0, retries: 2, reviews: 0, current: "retry")
     click_submit("Show Answer")
-    click_rating(1)
-    assert_text "dog"
-    assert_study_counts(new_count: 0, retries: 2, reviews: 0, current: "retry")
-    click_submit("Show Answer")
     click_rating(4)
-
-    assert_text "hello"
     assert_study_counts(new_count: 0, retries: 1, reviews: 0, current: "retry")
     click_submit("Show Answer")
     click_rating(4)
@@ -45,7 +48,20 @@ class StudyDeckTest < ApplicationSystemTestCase
     assert_equal %w[again again easy], ReviewLog.where(card: new_card).order(:reviewed_at).pluck(:rating)
   end
 
+  def current_card_category
+    page.evaluate_script(
+      "window.__studySession.currentCard && window.__studySession.currentCard.category"
+    )
+  end
+
   def assert_study_counts(new_count:, retries:, reviews:, current:)
+    { new: new_count, retry: retries, review: reviews }.each do |category, count|
+      assert_selector "#study-counts [data-category='#{category}'] [data-count]", exact_text: count.to_s
+    end
+
+    # Count assertions wait for the client-side render. Only then is the
+    # current category safe to read after a rating.
+    current = current_card_category if current == :from_page
     { new: new_count, retry: retries, review: reviews }.each do |category, count|
       current_selector = category.to_s == current ? '[aria-current="true"]' : ":not([aria-current])"
       assert_selector "#study-counts [data-category='#{category}']#{current_selector} [data-count]", exact_text: count.to_s

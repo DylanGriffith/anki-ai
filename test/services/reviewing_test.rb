@@ -30,18 +30,20 @@ class Reviewing::QueueBuilderTest < ActiveSupport::TestCase
     assert_equal 3, queue[:counts][:new_remaining]
   end
 
-  test "due review and learning cards come before new cards" do
-    due_card = add_card("due", 1)
-    new_card = add_card("new", 2)
-    review(due_card, 4) # easy graduates: review state, due in ~8 days
+  test "due review and new cards are randomly interleaved" do
+    now = Time.utc(2026, 12, 8, 12)
+    due_cards = [ add_card("due 0", 1), add_card("due 1", 2) ]
+    new_cards = [ add_card("new 0", 3), add_card("new 1", 4) ]
+    due_cards.each_with_index do |card, index|
+      review(card, 4, at: now - 10.days)
+      card.state_for(@user).update!(due: now - (2 - index).minutes)
+    end
 
-    # force the graduated card to be due now
-    due_card.state_for(@user).update!(due: Time.now.utc - 1.minute)
+    queue = Reviewing::QueueBuilder.call(user: @user, deck: @deck, now: now, rng: Random.new(3))
 
-    queue = Reviewing::QueueBuilder.call(user: @user, deck: @deck)
-    assert_equal due_card, queue[:cards].first
-    assert_equal new_card, queue[:cards].second
-    assert_equal 1, queue[:counts][:due_now]
+    assert_equal [ "new 0", "due 0", "new 1", "due 1" ],
+                 queue[:cards].map { |card| card.note.fields.first }
+    assert_equal 2, queue[:counts][:due_now]
   end
 
   test "daily new limit is respected and counts already-introduced cards" do
@@ -87,7 +89,7 @@ class Reviewing::QueueBuilderTest < ActiveSupport::TestCase
 
     queue = Reviewing::QueueBuilder.call(user: @user, deck: @deck, now: now)
 
-    assert_equal [ due_card, first_new ], queue[:cards]
+    assert_equal [ due_card.id, first_new.id ].sort, queue[:cards].map(&:id).sort
     assert_equal 1, queue[:counts][:new_remaining]
   end
 
