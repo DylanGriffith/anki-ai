@@ -25,6 +25,21 @@ class DeckTest < ActiveSupport::TestCase
     assert_equal [ pub.name, own.name ].sort, visible.map(&:name)
   end
 
+  test "soft-deleted decks are hidden and their names can be reused" do
+    user = User.create!(name: "soft-delete", password: "password123")
+    deck = user.decks.create!(name: "Replace me")
+
+    deck.mark_deleted!
+
+    assert_not Deck.exists?(deck.id)
+    assert Deck.with_deleted.exists?(deck.id)
+    assert Deck.deleted.exists?(deck.id)
+    assert_not Deck.visible_to(user).exists?(deck.id)
+
+    replacement = user.decks.create!(name: "Replace me")
+    assert_equal "Replace me", replacement.name
+  end
+
   test "destroying a deck cascades to everything that references it" do
     user = User.create!(name: "cascade", password: "password123")
     deck = user.decks.create!(name: "Cascade")

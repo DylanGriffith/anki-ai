@@ -88,6 +88,8 @@ and a check-in for approval before the next step.
       Screenshots of imported decks. Imports run in a persisted `DeckImportJob`
       with a polling status page, so archive extraction and media copying do not
       hold the web request open; active imports appear on the deck list.
+      Deck deletion is also backgrounded: the deck is tombstoned immediately and
+      `DeckDeletionJob` removes dependent rows and media in batches.
 - [x] **Step 3 — Study flow + FSRS.** Hand-written FSRS scheduler — **FSRS-6** (see
       ARCHITECTURE.md decision 5): new/learning/review/relearning queues, same-day
       short-term stability, interval fuzz, daily limits. Study session page

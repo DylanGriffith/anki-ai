@@ -11,7 +11,13 @@ class Deck < ApplicationRecord
 
   enum :visibility, { private: 0, public: 1 }, prefix: :is
 
-  validates :name, presence: true, uniqueness: { scope: :user_id }
+  # HTTP deletion is a tombstone followed by DeckDeletionJob. Keep tombstones
+  # out of every normal deck/visibility query; cleanup uses with_deleted.
+  default_scope { where(deleted_at: nil) }
+  scope :with_deleted, -> { unscope(where: :deleted_at) }
+  scope :deleted, -> { with_deleted.where.not(deleted_at: nil) }
+
+  validates :name, presence: true, uniqueness: { scope: :user_id, conditions: -> { where(deleted_at: nil) } }
   validates :new_per_day, numericality: { only_integer: true, greater_than_or_equal_to: 0, less_than_or_equal_to: 9999 }
   validates :reviews_per_day, numericality: { only_integer: true, greater_than_or_equal_to: 0, less_than_or_equal_to: 9999 }
 
@@ -21,5 +27,13 @@ class Deck < ApplicationRecord
 
   def editable_by?(user)
     user_id == user.id
+  end
+
+  def deleted?
+    deleted_at.present?
+  end
+
+  def mark_deleted!
+    update!(deleted_at: Time.current)
   end
 end

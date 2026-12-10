@@ -59,8 +59,14 @@ class DecksController < ApplicationController
   end
 
   def destroy
-    @deck.destroy!
-    redirect_to decks_path, notice: "Deck deleted."
+    @deck.mark_deleted!
+    begin
+      DeckDeletionJob.perform_later(@deck.id)
+      redirect_to decks_path, notice: "Deck deleted. Cleanup will continue in the background."
+    rescue StandardError => e
+      Rails.logger.error("Could not enqueue deletion for deck #{@deck.id}: #{e.class}: #{e.message}")
+      redirect_to decks_path, alert: "Deck was hidden, but cleanup could not be started. Please try again later."
+    end
   end
 
   def import_form

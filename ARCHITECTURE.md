@@ -22,7 +22,7 @@ challenged now — they get expensive to change later.
  Browser (vanilla JS + Service Worker)          Rails (Puma)                 Background
  ┌───────────────────────────────┐   ┌────────────────────────────────┐  ┌──────────────┐
  │ Pages (server-rendered HTML)  │   │ Controllers ──► Services       │  │ Solid Queue  │
- │ SW cache: study page + media  │◄──┤  Sessions (auth)               │  │ AI + imports │
+ │ SW cache: study page + media  │◄──┤  Sessions (auth)               │  │ AI + jobs    │
  │ IndexedDB outbox (sync ops)   │──►│  Decks:: Import/Export/Builder │◄─┤  (agent loop)│
  │ Study session (client-side,   │   │  Reviewing:: apply/schedule    │  └──────┬───────┘
  │  online + offline alike)      │   │  Syncing:: ApplyOps (ledger)   │         │
@@ -48,7 +48,7 @@ Rails migrations; SQLite. Central idea **[DECISION 1]**:
 | Table | Purpose / notable columns |
 |---|---|
 | `users` | `name`, `password_digest` (bcrypt). No registration; rake task creates users. |
-| `decks` | `user_id` (owner), `name`, `description`, `visibility` (private/public), `created_at`. |
+| `decks` | `user_id` (owner), `name`, `description`, `visibility` (private/public), `deleted_at` (nullable tombstone), `created_at`. Normal queries exclude tombstones; the active-name unique index ignores them so names can be reused during cleanup. |
 | `note_types` | `deck_id`, `name`, `kind` (standard/cloze), `fields` (JSON: ordered names), `templates` (JSON: [{name, front, back}]), `css`. Scoped to the deck: an imported deck carries its own note types; keeps import/export self-contained. |
 | `notes` | `deck_id`, `note_type_id`, `fields` (JSON array, Anki order), `tags`, `guid` (Anki round-trip identity), `anki_note_id`. |
 | `cards` | `note_id`, `deck_id`, `template_ord`, `position` (new-card order; "add to next" manipulates this), `suspended` (bool). One row per note × template, like Anki. |
@@ -109,6 +109,13 @@ Read via the sqlite3 gem, read-only:
   also listed on the deck index. The heavy import transaction is intentionally
   unchanged by this backgrounding step; batching/resumable partial imports would be
   a separate change.
+- Deck deletion is two-phase: the owner request sets `deleted_at` and enqueues
+  `DeckDeletionJob`, so the deck disappears from the next deck-list refresh and
+  from study/media/public-deck routes immediately. The worker uses `with_deleted`
+  and removes review logs/states, cards, notes, note types and AI generations in
+  batches of 500, nullifies import references, and purges media blobs in the worker
+  before deleting the tombstone without invoking another cascade. Re-delivery is
+  safe. Direct internal `Deck#destroy!` calls retain the original cascade behavior.
 
 **Template engine** (`Anki::Template`): hand-written renderer for the subset of Anki's
 Mustache-like syntax the fixtures (and mainstream decks) use: `{{Field}}`,
