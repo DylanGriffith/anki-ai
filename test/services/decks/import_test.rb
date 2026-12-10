@@ -166,6 +166,7 @@ class Decks::ImportTest < ActiveSupport::TestCase
 
     answer = CardHtml.render(card, side: :answer, front_side: "hello", media_url: media_url)
     assert_match %r{^hello<hr>bonjour<audio controls[^>]*src="/decks/#{deck.id}/media/word\.mp3"></audio>$}i, answer
+    assert_includes answer, 'preload="none"' # warm explicitly; don't auto-download every audio file
   end
 
   test "sanitizes dangerous field HTML" do

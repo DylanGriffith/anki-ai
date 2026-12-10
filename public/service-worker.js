@@ -10,7 +10,7 @@
 // - Fingerprinted assets (/assets/...): cache-first, filled on demand and by
 //   the study page's cache warm-up.
 
-const VERSION = "v1"
+const VERSION = "v2"
 const ASSET_CACHE = `anki-assets-${VERSION}`
 const MEDIA_CACHE = `anki-media-${VERSION}`
 const PAGE_PREFIX = "anki-pages-u"
@@ -59,11 +59,11 @@ self.addEventListener("fetch", (event) => {
   if (request.method !== "GET") return // POST /sync, form submits: network only
 
   if (isHtmlRequest(request)) {
-    event.respondWith(handlePage(request))
+    event.respondWith(handlePage(request, event))
   } else if (isMediaRequest(url)) {
-    event.respondWith(handleMedia(request))
+    event.respondWith(handleMedia(request, event))
   } else if (isAssetRequest(url)) {
-    event.respondWith(handleAsset(request))
+    event.respondWith(handleAsset(request, event))
   }
 })
 
@@ -95,10 +95,17 @@ async function serveAssetFromCache(request, cacheName) {
   throw new TypeError("offline")
 }
 
-async function handlePage(request) {
+async function handlePage(request, event) {
   try {
     const fresh = await fetch(request)
-    if (fresh && fresh.status === 200) await cachePage(request, fresh)
+    if (fresh && fresh.status === 200) {
+      // Caching is an optimization, never a reason to fail or delay a page.
+      // In particular, mobile Cache Storage quotas must not turn a good
+      // network response into the offline fallback (or a stale deck list).
+      const write = () => cachePage(request, fresh)
+      if (isCacheWarm(request)) await bestEffort(write)
+      else cacheInBackground(event, write)
+    }
     return fresh
   } catch {
     const cached = await matchPage(request)
@@ -116,8 +123,12 @@ async function cachePage(request, response) {
   const type = response.headers.get("content-type") || ""
   if (!type.toLowerCase().includes("text/html")) return
   const user = response.headers.get("X-Anki-User-Id") || "anon"
+  // Clone before the first await, while the network response is still
+  // untouched. The returned response can then stream to the browser while
+  // the clone is written to Cache Storage.
+  const copy = response.clone()
   const cache = await caches.open(PAGE_PREFIX + user)
-  await cache.put(request, response.clone())
+  await cache.put(request, copy)
   // Single-user-at-a-time pages, so offline navigations can never serve
   // another user's cached queue.
   const names = await caches.keys()
@@ -131,31 +142,73 @@ async function matchPage(request) {
   const names = await caches.keys()
   for (const name of names) {
     if (!name.startsWith(PAGE_PREFIX)) continue
-    const cached = await caches.open(name).then((cache) => cache.match(request, { ignoreVary: true }))
-    if (cached) return cached
+    try {
+      const cached = await caches.open(name).then((cache) => cache.match(request, { ignoreVary: true }))
+      if (cached) return cached
+    } catch { /* try the next user cache, then the offline fallback */ }
   }
   return null
 }
 
-async function handleMedia(request) {
-  const cache = await caches.open(MEDIA_CACHE)
-  const cached = await cache.match(request, { ignoreVary: true })
+async function handleMedia(request, event) {
+  const cached = await matchCache(MEDIA_CACHE, request)
   if (cached) return cached // full 200 responses may answer Range requests
   const fresh = await fetch(request)
-  // Only cache complete responses, never 206 partial content.
+  // Only cache complete responses, never 206 partial content. Normal audio
+  // responses stream immediately; awaiting cache.put for those would hold
+  // the request open until the whole file had been buffered on the phone.
   if (fresh && fresh.status === 200 && !request.headers.has("range")) {
-    await cache.put(request, fresh.clone())
+    const write = () => writeCache(MEDIA_CACHE, request, fresh.clone())
+    if (isCacheWarm(request)) await bestEffort(write)
+    else cacheInBackground(event, write)
   }
   return fresh
 }
 
-async function handleAsset(request) {
-  const cache = await caches.open(ASSET_CACHE)
-  const cached = await cache.match(request, { ignoreVary: true })
+async function handleAsset(request, event) {
+  const cached = await matchCache(ASSET_CACHE, request)
   if (cached) return cached
   const fresh = await fetch(request)
-  if (fresh && fresh.status === 200) await cache.put(request, fresh.clone())
+  if (fresh && fresh.status === 200) {
+    const write = () => writeCache(ASSET_CACHE, request, fresh.clone())
+    if (isCacheWarm(request)) await bestEffort(write)
+    else cacheInBackground(event, write)
+  }
   return fresh
+}
+
+async function matchCache(cacheName, request) {
+  try {
+    const cache = await caches.open(cacheName)
+    return await cache.match(request, { ignoreVary: true })
+  } catch {
+    // Cache Storage can be unavailable or full on mobile. Online requests
+    // should still go straight to the network in that case.
+    return null
+  }
+}
+
+async function writeCache(cacheName, request, response) {
+  const cache = await caches.open(cacheName)
+  await cache.put(request, response)
+}
+
+function isCacheWarm(request) {
+  return request.headers.get("x-anki-cache-warm") === "1"
+}
+
+async function bestEffort(write) {
+  try { await write() } catch { /* quota/permission/abort: keep the response */ }
+}
+
+// Cache writes are deliberately best-effort. Keep the write alive after the
+// fetch response has been returned when the browser allows it, but swallow
+// quota/permission/abort errors: offline support must never break online use.
+function cacheInBackground(event, write) {
+  let promise
+  try { promise = write() } catch { return }
+  const safePromise = Promise.resolve(promise).catch(() => {})
+  try { event.waitUntil(safePromise) } catch { /* the write is still best-effort */ }
 }
 
 function offlinePage() {

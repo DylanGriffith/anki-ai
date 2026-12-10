@@ -69,7 +69,7 @@ class CardHtml
     # [sound:file.mp3] -> audio element on this deck's media route (autoplay
     # attempts like Anki; browsers may refuse without a gesture).
     html = html.gsub(/\[sound:([^\]\[]+)\]/) do
-      %(<audio controls data-autoplay preload="auto" src="#{url_attr(media_url, Regexp.last_match(1))}"></audio>)
+      %(<audio controls data-autoplay preload="none" src="#{url_attr(media_url, Regexp.last_match(1))}"></audio>)
     end
     # <img src="relative.png"> -> deck media route (absolute/remote URLs untouched)
     html = html.gsub(/(<img\b[^>]*\bsrc=")(?!https?:|data:|\/)([^"]*)(")/i) do

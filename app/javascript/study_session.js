@@ -58,6 +58,7 @@ class StudySession {
     this.offline = !navigator.onLine
     this.ready = false
     this.mediaWarmed = false
+    this.mediaWarmController = null
     this.shownAt = 0
     this.flushing = false
     this.outbox = new Outbox()
@@ -76,6 +77,12 @@ class StudySession {
     this.render()
     this.flush() // leftover ops from a previous session
     this.warmCaches()
+    // Turbo keeps the old document alive while the next one loads. Stop
+    // background media downloads as soon as the user leaves this session;
+    // otherwise a large deck can keep saturating the connection on the deck
+    // list long after the study page has disappeared.
+    document.addEventListener("turbo:before-visit", () => this.cancelWarmCaches(), { once: true })
+    window.addEventListener("pagehide", () => this.cancelWarmCaches(), { once: true })
     window.addEventListener("online", () => { this.offline = false; this.flush() })
     window.addEventListener("offline", () => { this.offline = true; this.updateStatus() })
     document.addEventListener("keydown", (event) => this.onKeydown(event))
@@ -300,22 +307,30 @@ class StudySession {
 
   // ---- offline caches ------------------------------------------------
 
-  // Warm the service worker caches so this session survives going offline:
-  // media for every queued card, plus this page and its assets so an offline
-  // navigation (new tab, reload) still reaches them.
+  // Warm the service worker caches so this session survives going offline.
+  // Page/assets and media are independent: a slow audio warm-up must not
+  // delay the page cache becoming ready.
   async warmCaches() {
     if ("serviceWorker" in navigator) {
       try { await navigator.serviceWorker.ready } catch { /* no SW */ }
     }
-    if (!navigator.onLine) return
-    await Promise.all([this.warmMedia(), this.warmPage()])
-    this.pageWarmed = true
+    if (!this.root.isConnected || !navigator.onLine) return
+    this.mediaWarmController = new AbortController()
+    const page = this.warmPage().then((warmed) => { this.pageWarmed = warmed })
+    const media = this.warmMedia()
+    await Promise.all([page, media])
+  }
+
+  cancelWarmCaches() {
+    this.mediaWarmController?.abort()
   }
 
   async warmMedia() {
     const urls = new Set()
     const parser = new DOMParser()
-    for (const card of this.data.cards) {
+    // Use the filtered queue, not data.cards: cards already reviewed offline
+    // do not need to consume bandwidth again.
+    for (const card of this.cards) {
       for (const html of [card.question_html, card.answer_html]) {
         const doc = parser.parseFromString(html, "text/html")
         doc.querySelectorAll("[src]").forEach((el) => {
@@ -324,21 +339,40 @@ class StudySession {
         })
       }
     }
-    const queue = [...urls]
-    const worker = async () => {
-      while (queue.length) {
-        const url = queue.shift()
-        try { await fetch(url) } catch { /* went offline mid-warm */ }
+
+    // One request at a time, yielding between files, keeps media warming from
+    // starving HTML/sync requests on mobile connections and small Puma pools.
+    // The queue is still warmed in card order, so the next cards get priority.
+    const signal = this.mediaWarmController?.signal
+    let completed = true
+    for (const url of urls) {
+      if (!this.root.isConnected || !navigator.onLine || signal?.aborted) {
+        completed = false
+        break
       }
+      try {
+        await fetch(url, { signal, headers: { "X-Anki-Cache-Warm": "1" } })
+      } catch {
+        completed = false
+        break // went offline, left the page, or the server became unavailable
+      }
+      // Give navigation and user input a chance to run between downloads.
+      await new Promise((resolve) => setTimeout(resolve, 0))
     }
-    await Promise.all([worker(), worker(), worker(), worker()])
-    this.mediaWarmed = true
+    this.mediaWarmed = completed
   }
 
   async warmPage() {
+    const signal = this.mediaWarmController?.signal
+    let completed = true
     // The page itself: ask for HTML so the service worker treats it as a
     // navigation and caches it under the current user.
-    try { await fetch(location.pathname + location.search, { headers: { accept: "text/html" } }) } catch {}
+    try {
+      await fetch(location.pathname + location.search, {
+        signal,
+        headers: { accept: "text/html", "X-Anki-Cache-Warm": "1" }
+      })
+    } catch { /* the page may already be cached; continue with its assets */ }
     // Assets already loaded by this page (propshaft fingerprints them, so
     // they are immutable and safe to cache).
     const assets = new Set()
@@ -349,8 +383,12 @@ class StudySession {
       if (entry.name.startsWith(location.origin + "/assets/")) assets.add(entry.name)
     })
     for (const url of assets) {
-      try { await fetch(url) } catch {}
+      if (!this.root.isConnected || signal?.aborted) { completed = false; break }
+      try {
+        await fetch(url, { signal, headers: { "X-Anki-Cache-Warm": "1" } })
+      } catch { /* a missing asset must not block the rest of the warm-up */ }
     }
+    return completed
   }
 
   // ---- small helpers -------------------------------------------------

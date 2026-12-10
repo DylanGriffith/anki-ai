@@ -192,7 +192,14 @@ for online and offline).**
   The study page warms the caches when a session starts: media for every queued
   card, the page itself, and its assets — so offline navigation (new tab, reload)
   still reaches the deck list and study pages, and a cached study page filters out
-  cards whose ops are still in the outbox (no double-review before syncing).
+  cards whose ops are still in the outbox (no double-review before syncing). Media
+  warming is sequential, in queue order, and cancelled when the session is left;
+  audio elements use `preload="none"` so the browser does not start a second
+  uncontrolled download. Ordinary responses stream to the browser while cache
+  writes happen in the background. Explicit warm-up requests wait for their write
+  (so the readiness flags mean something), but quota/permission failures are always
+  best-effort and can never replace a successful online response with an offline
+  fallback.
 - **E2E testing note:** CDP `Network.emulateNetworkConditions` (Selenium
   `network_conditions=`) does **not** block service-worker-context fetches — the
   worker kept hitting the server during "offline" emulation. The tests therefore
