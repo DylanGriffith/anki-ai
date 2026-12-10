@@ -8,6 +8,20 @@
   <%= link_to "New deck", new_deck_path, class: "btn" %>
 </div>
 
+<% if @active_imports.any? %>
+  <div class="card">
+    <h2>Imports in progress</h2>
+    <ul class="deck-list">
+      <% @active_imports.each do |deck_import| %>
+        <li>
+          <%= link_to deck_import.filename, deck_import_path(deck_import), class: "deck-name" %>
+          <span class="deck-meta"><%= deck_import.status %></span>
+        </li>
+      <% end %>
+    </ul>
+  </div>
+<% end %>
+
 <% if @decks.any? %>
   <ul class="deck-list">
     <% @decks.each do |deck| %>

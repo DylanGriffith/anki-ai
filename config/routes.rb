@@ -13,6 +13,8 @@ Rails.application.routes.draw do
   post "decks/import" => "decks#import", as: :import_decks
   get  "decks/browse" => "decks#browse", as: :browse_decks
 
+  resources :deck_imports, only: [ :show ]
+
   # Offline sync: idempotent batch of client-generated review ops.
   post "sync", to: "sync#create"
 

@@ -1,0 +1,74 @@
+<% if @deck_import.done? && @deck_import.deck %>
+  <% deck = @deck_import.deck %>
+  <div class="page-header">
+    <h1><%= deck.name %></h1>
+    <span class="deck-import-status" data-deck-import-status="done">
+      <span class="status-dot status-dot--done" title="done"></span> imported
+    </span>
+  </div>
+
+  <p class="flash flash--notice">Import complete.</p>
+  <div class="card">
+    <div class="deck-stats">
+      <div><strong><%= deck.cards.count %></strong> cards</div>
+      <div><strong><%= deck.notes.count %></strong> notes</div>
+      <div><strong><%= deck.note_types.count %></strong> note types</div>
+      <div><strong><%= deck.media_files.count %></strong> media files</div>
+    </div>
+  </div>
+  <% if deck.cards.any? %>
+    <% queue = Reviewing::QueueBuilder.call(user: current_user, deck: deck) %>
+    <div class="card">
+      <div class="deck-stats">
+        <div><strong><%= queue[:counts][:due_now] %></strong> due now</div>
+        <div><strong><%= queue[:counts][:new_remaining] %></strong> new left today</div>
+      </div>
+      <div class="actions">
+        <%= link_to "Study", study_deck_path(deck), class: "btn" %>
+      </div>
+    </div>
+  <% end %>
+  <div class="actions">
+    <%= link_to "Open deck", deck_path(deck), class: "btn" %>
+    <%= link_to "Back to decks", decks_path, class: "btn btn--secondary" %>
+  </div>
+<% elsif @deck_import.done? %>
+  <h1>Import Anki deck</h1>
+  <div class="deck-import-status" data-deck-import-status="done">
+    <span class="status-dot status-dot--done" title="done"></span> imported
+  </div>
+  <p class="flash flash--notice">The import completed, but its deck no longer exists.</p>
+  <div class="actions">
+    <%= link_to "Back to decks", decks_path, class: "btn btn--secondary" %>
+  </div>
+<% elsif @deck_import.failed? %>
+  <h1>Import Anki deck</h1>
+  <div class="deck-import-status" data-deck-import-status="failed">
+    <span class="status-dot status-dot--failed" title="failed"></span> failed
+  </div>
+  <p class="flash flash--alert"><%= @deck_import.error %></p>
+  <p class="muted">The archive was not imported. You can try again with a different file or deck name.</p>
+  <div class="actions">
+    <%= link_to "Try another import", import_decks_form_path, class: "btn" %>
+    <%= link_to "Back to decks", decks_path, class: "btn btn--secondary" %>
+  </div>
+<% else %>
+  <div class="page-header">
+    <h1>Import Anki deck</h1>
+    <span class="deck-import-status" data-deck-import-status="<%= @deck_import.status %>">
+      <span class="status-dot status-dot--<%= @deck_import.status %>" title="<%= @deck_import.status %>"></span>
+      <%= @deck_import.status %>
+    </span>
+  </div>
+
+  <div class="card">
+    <p>Importing <strong><%= @deck_import.filename %></strong>…</p>
+    <p class="muted">
+      The archive is being processed in the background. You can leave this page;
+      this page will refresh every couple of seconds while the import runs.
+    </p>
+  </div>
+  <div class="actions">
+    <%= link_to "Back to decks", decks_path, class: "btn btn--secondary" %>
+  </div>
+<% end %>

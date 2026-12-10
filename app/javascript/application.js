@@ -30,6 +30,25 @@ document.addEventListener("turbo:load", () => {
   }, 2000)
 })
 
+// Deck imports use the same lightweight polling pattern as AI generations.
+let deckImportPollTimer = null
+document.addEventListener("turbo:before-visit", () => {
+  if (deckImportPollTimer) {
+    clearTimeout(deckImportPollTimer)
+    deckImportPollTimer = null
+  }
+})
+document.addEventListener("turbo:load", () => {
+  const status = document.querySelector(".deck-import-status")?.dataset.deckImportStatus
+  if (status !== "pending" && status !== "running") return
+
+  if (deckImportPollTimer) clearTimeout(deckImportPollTimer)
+  deckImportPollTimer = setTimeout(() => {
+    if (window.Turbo) { Turbo.visit(window.location.href, { action: "replace" }) }
+    else { window.location.reload() }
+  }, 2000)
+})
+
 // Offline study: register the service worker that caches study pages,
 // their media and assets (public/service-worker.js).
 if ("serviceWorker" in navigator) {

@@ -5,6 +5,7 @@ class DecksController < ApplicationController
 
   def index
     @decks = current_user.decks.order(:name)
+    @active_imports = current_user.deck_imports.active.recent_first
     @ai_configured = Ai::Setting.current.configured?
     @due_counts, @new_counts = deck_counts(@decks)
   end
@@ -72,18 +73,21 @@ class DecksController < ApplicationController
       return render :import_form, status: :unprocessable_entity
     end
 
-    deck = Decks::Import.call(current_user, upload.tempfile.path, name: params[:name].presence)
-    redirect_to deck, notice: "Imported “#{deck.name}”: #{deck.cards.count} cards, " \
-                              "#{deck.media_files.count} media files."
-  rescue Decks::Import::DuplicateNameError => e
-    flash.now[:alert] = "Import failed: #{e.message}"
-    render :import_form, status: :unprocessable_entity
+    deck_import = current_user.deck_imports.create!(
+      filename: upload.original_filename.presence || "deck.apkg",
+      name: params[:name].to_s.strip.presence,
+      archive: upload
+    )
+    begin
+      DeckImportJob.perform_later(deck_import.id)
+    rescue StandardError => e
+      Rails.logger.error("Could not enqueue deck import #{deck_import.id}: #{e.class}: #{e.message}")
+      deck_import.update!(status: :failed, finished_at: Time.current,
+                          error: "Import could not be started. Please try again.")
+    end
+    redirect_to deck_import_path(deck_import)
   rescue ActiveRecord::RecordInvalid => e
-    flash.now[:alert] = "Import failed: you already have a deck named " \
-                        "“#{e.record.name}”. Import again with a different name."
-    render :import_form, status: :unprocessable_entity
-  rescue Anki::Apkg::Error => e
-    flash.now[:alert] = "Import failed: #{e.message}"
+    flash.now[:alert] = "Import could not be started: #{e.record.errors.full_messages.to_sentence}"
     render :import_form, status: :unprocessable_entity
   end
 

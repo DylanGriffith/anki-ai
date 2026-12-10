@@ -27,7 +27,7 @@ AI agent that has tools to build a deck from a description.
 ```bash
 bin/setup                # bundle, db create/migrate
 bin/rails "user:create[name=me,password=secret]"   # create a login
-bin/rails server         # add SOLID_QUEUE_IN_PUMA=true (or run bin/jobs) for AI deck generation
+bin/rails server         # add SOLID_QUEUE_IN_PUMA=true (or run bin/jobs) for AI generation and imports
 ```
 
 ### AI configuration (OpenAI-compatible endpoint)
@@ -44,7 +44,7 @@ The base URL and API key are stored in the database (key encrypted at rest with 
 derived from the app's `secret_key_base` — keep the same secret if you restore a
 database backup, or the stored key becomes unreadable). Any OpenAI-compatible server
 works: OpenAI, OpenRouter, LM Studio, Ollama's compatibility layer, …
-AI deck generation runs as a Solid Queue job — run the worker with
+AI deck generation and .apkg imports run as Solid Queue jobs — run the worker with
 `SOLID_QUEUE_IN_PUMA=true bin/rails server` (single process) or `bin/jobs`.
 
 With the image API configured, the agent can also make image-occlusion cards
@@ -85,7 +85,9 @@ and a check-in for approval before the next step.
       (`{{Field}}`, conditionals, cloze, hints, type-in-answer). Media serving controller
       with correct content types + HTTP Range for audio. Import UI (file upload).
       Unit tests against both real fixtures + synthetic edge-case fixtures.
-      Screenshots of imported decks.
+      Screenshots of imported decks. Imports run in a persisted `DeckImportJob`
+      with a polling status page, so archive extraction and media copying do not
+      hold the web request open; active imports appear on the deck list.
 - [x] **Step 3 — Study flow + FSRS.** Hand-written FSRS scheduler — **FSRS-6** (see
       ARCHITECTURE.md decision 5): new/learning/review/relearning queues, same-day
       short-term stability, interval fuzz, daily limits. Study session page

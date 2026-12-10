@@ -22,7 +22,7 @@ challenged now — they get expensive to change later.
  Browser (vanilla JS + Service Worker)          Rails (Puma)                 Background
  ┌───────────────────────────────┐   ┌────────────────────────────────┐  ┌──────────────┐
  │ Pages (server-rendered HTML)  │   │ Controllers ──► Services       │  │ Solid Queue  │
- │ SW cache: study page + media  │◄──┤  Sessions (auth)               │  │  Ai:: jobs   │
+ │ SW cache: study page + media  │◄──┤  Sessions (auth)               │  │ AI + imports │
  │ IndexedDB outbox (sync ops)   │──►│  Decks:: Import/Export/Builder │◄─┤  (agent loop)│
  │ Study session (client-side,   │   │  Reviewing:: apply/schedule    │  └──────┬───────┘
  │  online + offline alike)      │   │  Syncing:: ApplyOps (ledger)   │         │
@@ -55,6 +55,7 @@ Rails migrations; SQLite. Central idea **[DECISION 1]**:
 | `card_states` | UNIQUE `(user_id, card_id)`. FSRS memory: `state` (new/learning/review/relearning), `stability`, `difficulty`, `due` (timestamp), `last_reviewed_at`, `reps`, `lapses`. Created lazily when a user first studies a deck (bulk insert). |
 | `review_logs` | `user_id`, `card_id`, `rating` (1-4), `reviewed_at`, `duration_ms`, `sync_op_id` (nullable). Doubles as Anki revlog for export and for re-deriving state. |
 | `media_files` | `deck_id`, `filename` (unique per deck — identity used by `[sound:x.mp3]` / `<img src="x.svg">`), Active Storage attachment (disk service). |
+| `deck_imports` | `user_id`, optional `deck_id`, uploaded archive attachment, requested name, `status` (pending/running/done/failed), error and timestamps. The upload is persisted before `DeckImportJob` starts; successful imports purge the archive after their media has been copied. |
 | `sync_ops` | UNIQUE `op_id` (client-generated UUID), `user_id`, `kind`, `payload` (JSON), `applied_at`. The idempotency ledger. |
 | `ai_settings` | single row: `base_url`, `api_key` (**encrypted** via Rails attribute encryption), `models` (cached JSON), `models_refreshed_at`. |
 | `ai_generations` | `user_id`, `description`, `model`, `status` (pending/running/done/failed), `transcript` (JSON: messages + tool calls as the loop progresses), `deck_id` (result). Polled by the UI; updated by the job. |
@@ -101,6 +102,13 @@ Read via the sqlite3 gem, read-only:
 - `revlog` → `review_logs` (ease 1-4 maps to Again/Hard/Good/Easy)
 - `media` manifest + numbered members → `media_files`
 - Whole import in one transaction; `insert_all` batching for the 15k-note fixture.
+- The HTTP upload creates a user-scoped `DeckImport` with the archive attached and
+  enqueues `DeckImportJob`; the request redirects immediately to a polling status
+  page. The job reuses the same atomic importer, records friendly failures, links
+  the completed deck, and purges the source archive on success. Active imports are
+  also listed on the deck index. The heavy import transaction is intentionally
+  unchanged by this backgrounding step; batching/resumable partial imports would be
+  a separate change.
 
 **Template engine** (`Anki::Template`): hand-written renderer for the subset of Anki's
 Mustache-like syntax the fixtures (and mainstream decks) use: `{{Field}}`,

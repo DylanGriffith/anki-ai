@@ -2,6 +2,7 @@ class User < ApplicationRecord
   has_secure_password
 
   has_many :decks, dependent: :destroy
+  has_many :deck_imports, dependent: :destroy
   has_many :card_states
   has_many :review_logs
   has_many :ai_generations, class_name: "Ai::Generation", dependent: :destroy

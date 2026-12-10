@@ -7,6 +7,7 @@
   <%= label_tag :name, "Deck name (optional — defaults to the deck's own name)" %>
   <%= text_field_tag :name %>
 
+  <p class="muted">Large imports run in the background. You can leave the status page while they process.</p>
   <%= submit_tag "Import" %>
   <%= link_to "Cancel", decks_path, class: "btn btn--secondary" %>
 <% end %>

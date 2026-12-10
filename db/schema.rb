@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_08_120000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_10_120000) do
   create_table "active_storage_attachments", force: :cascade do |t|
     t.string "name", null: false
     t.string "record_type", null: false
@@ -106,6 +106,22 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_08_120000) do
     t.index ["deck_id"], name: "index_cards_on_deck_id"
     t.index ["note_id", "template_ord"], name: "index_cards_on_note_id_and_template_ord", unique: true
     t.index ["note_id"], name: "index_cards_on_note_id"
+  end
+
+  create_table "deck_imports", force: :cascade do |t|
+    t.integer "user_id", null: false
+    t.integer "deck_id"
+    t.string "filename", null: false
+    t.string "name"
+    t.integer "status", default: 0, null: false
+    t.text "error"
+    t.datetime "started_at"
+    t.datetime "finished_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["deck_id"], name: "index_deck_imports_on_deck_id"
+    t.index ["user_id", "status"], name: "index_deck_imports_on_user_id_and_status"
+    t.index ["user_id"], name: "index_deck_imports_on_user_id"
   end
 
   create_table "decks", force: :cascade do |t|
@@ -208,6 +224,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_08_120000) do
   add_foreign_key "card_states", "users"
   add_foreign_key "cards", "decks"
   add_foreign_key "cards", "notes"
+  add_foreign_key "deck_imports", "decks", on_delete: :nullify
+  add_foreign_key "deck_imports", "users"
   add_foreign_key "decks", "users"
   add_foreign_key "media_files", "decks"
   add_foreign_key "note_types", "decks"

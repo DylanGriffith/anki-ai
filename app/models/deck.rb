@@ -4,6 +4,7 @@ class Deck < ApplicationRecord
   has_many :notes, dependent: :destroy
   has_many :cards, dependent: :destroy
   has_many :media_files, dependent: :destroy
+  has_many :deck_imports, dependent: :nullify
   # The AI generation that built this deck (nil for imported decks); it goes
   # with the deck — otherwise the deck_id foreign key blocks deck.destroy!.
   has_many :ai_generations, class_name: "Ai::Generation", dependent: :destroy
